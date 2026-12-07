@@ -117,11 +117,14 @@ public:
     stage(3, "Approach (Cartesian, straight down)");
     if (!cartesian(0, 0, grasp_ee_z_ - pre_z)) {return false;}
 
-    stage(4, "Grasp: attach (Gazebo + MoveIt), close gripper");
-    gazebo(attach_pub_, "attach");
-    arm_.attachObject(object_id_, ee_link_, touch_links_);
+    // Close first: both pads (mimic joints) centre the still-free object between them.
+    // Attaching afterwards locks a balanced pose, so no finger pushes against the joint (dev_log #18).
+    stage(4, "Grasp: close gripper, then attach (Gazebo + MoveIt)");
     gripper(gripper_close_);
     std::this_thread::sleep_for(500ms);
+    gazebo(attach_pub_, "attach");
+    arm_.attachObject(object_id_, ee_link_, touch_links_);
+    std::this_thread::sleep_for(300ms);
 
     stage(5, "Lift (Cartesian, straight up)");
     if (!cartesian(0, 0, pre_z - grasp_ee_z_)) {return false;}

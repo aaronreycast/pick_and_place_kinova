@@ -5,9 +5,9 @@
   It reuses Kinova's stock description (kortex_description/robots/kinova.urdf.xacro,
   unmodified) and adds one Gazebo system: DetachableJoint.
 
-  Why: the Robotiq 2F-85 mimic joints are not simulated by gz_ros2_control /
-  bullet-featherstone, so only one finger moves and a friction grasp is not
-  reliable (docs/dev_log.md #11). DetachableJoint creates a fixed joint between
+  Why: a pure friction grasp is not reliable in Gazebo (the Robotiq mimic joints
+  are driven by velocity commands, the fingers have position control only, and
+  bullet-featherstone contact is stiff; docs/dev_log.md #11, #18). DetachableJoint creates a fixed joint between
   the wrist (bracelet_link) and the object when a message arrives on the attach
   topic, and removes it on the detach topic.
 -->
