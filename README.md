@@ -28,6 +28,7 @@ source install/setup.bash
 Note: use only the four repos in `dependencies.repos`. Kinova's upstream `.repos` also pulls source copies of ros2_control / ros2_controllers / gz_ros2_control / ros_gz, which conflict with the apt binaries on Jazzy.
 
 ## Run
+In every terminal, first run `source ~/Workspaces/pick_and_place_kinova/setup_env.sh`. It keeps CycloneDDS on localhost.
 ```bash
 # Terminal 1 — Gazebo + ros2_control
 ros2 launch kortex_bringup kortex_sim_control.launch.py gripper:=robotiq_2f_85 use_sim_time:=true launch_rviz:=false

@@ -33,9 +33,9 @@ Facts from `kortex_sim_control.launch.py` (jazzy):
 - `sim_gazebo` defaults to `true`. World is hard-coded `empty.sdf` (gz world name `empty`), physics engine **gz-physics-bullet-featherstone-plugin**, args `-r -v 3`.
 - Robot spawned via `ros_gz_sim create` as model `gen3` at **x=0, y=0, z=0.3** (base fixed to world, 0.3 m above ground). MoveIt assumes this pose; never move the robot in the Gazebo GUI.
 - Controllers: `joint_state_broadcaster` (active), `joint_trajectory_controller` (active, arm), `robotiq_gripper_controller` (`parallel_gripper_action_controller/GripperActionController`, active, joint `robotiq_85_left_knuckle_joint`), `joint_group_velocity_controller` + `twist_controller` (inactive by design).
-- Gripper action: `/robotiq_gripper_controller/gripper_cmd`, type `control_msgs/action/GripperCommand`. Position 0.0 = open, ~0.8 = closed.
+- Gripper action: `/robotiq_gripper_controller/gripper_cmd`, type **`control_msgs/action/ParallelGripperCommand`** (NOT GripperCommand — that type never matches; see dev_log #10). Position 0.0 = open, ~0.8 = closed.
   ```bash
-  ros2 action send_goal /robotiq_gripper_controller/gripper_cmd control_msgs/action/GripperCommand "{command: {position: 0.7, max_effort: 50.0}}"
+  ros2 action send_goal /robotiq_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {name: [robotiq_85_left_knuckle_joint], position: [0.7], effort: [50.0]}}"
   ```
 - Kinova README warns: **Robotiq mimic joints do not work in Gazebo yet** → physics grasp may be unreliable (see fallback, §7).
 - Bridges already created by the launch: `/clock`, wrist camera topics.
@@ -44,8 +44,9 @@ Facts from `kortex_sim_control.launch.py` (jazzy):
 
 ## 5. Status at handoff
 - [x] Install, build, first launch; Gazebo shows Gen3 + Robotiq 2F-85 (all `robotiq_85_*` links present); all three needed controllers `active`.
-- [ ] **Verify first:** gripper open/close via action (do both fingers move symmetrically? → decides physics grasp vs fallback) and arm Plan & Execute from RViz moves the Gazebo arm.
-- [ ] Repo not yet initialized. An earlier draft folder `~/hw9_ws/src/me650_hw9_pick_place/docs/screenshots` may exist — move any screenshots from it into the new repo, then delete that folder (it must not stay as a package in `hw9_ws/src`).
+- [x] Verified (2026-12-07): arm Plan & Execute from RViz (group `manipulator`) moves the Gazebo arm. Gripper action SUCCEEDS but Gazebo fingers don't close symmetrically (mimic joints) → **decision: DetachableJoint fallback** (dev_log #11). Every terminal must `source setup_env.sh` (localhost CycloneDDS, dev_log #9). `kortex_sim_control.launch.py` accepts `description_package`/`description_file` → use a custom xacro wrapper to add the DetachableJoint plugin without touching ros2_kortex.
+- [x] Repo initialized and pushed (git@github.com:aaronreycast/pick_and_place_kinova.git, private). Aaron commits/pushes himself.
+- [x] Old draft folder `me650_hw9_pick_place` did not exist; nothing to move.
 - Screenshots taken so far (Aaron has them): first launch Gazebo (no gripper), RViz, terminals, Gazebo with gripper fixed, controllers list.
 
 ## 6. Repo plan — `~/Workspaces/pick_and_place_kinova` (GitHub: `pick_and_place_kinova`, part of Aaron's personal portfolio)
