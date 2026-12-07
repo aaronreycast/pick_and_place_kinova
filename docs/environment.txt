@@ -1,0 +1,38 @@
+Development environment — captured 2026-12-07
+
+Hardware
+  GPU:     NVIDIA T1200 Laptop GPU, driver 595.99.02
+
+OS
+  Ubuntu 24.04.5 LTS, kernel 7.0.0-44-generic
+
+ROS 2
+  Distro:  Jazzy
+  RMW:     rmw_cyclonedds_cpp (export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp)
+
+Gazebo
+  gz sim 8.15.0 (Harmonic), physics: gz-physics-bullet-featherstone-plugin
+
+apt packages (dpkg)
+  ros-jazzy-desktop             0.11.0-1noble.20261006.040109
+  ros-jazzy-moveit              2.12.4-1noble.20261105.193356
+  ros-jazzy-ros-gz              1.0.24-1noble.20261006.041805
+  ros-jazzy-gz-ros2-control     1.2.20-1noble.20261006.040504
+  ros-jazzy-ros2-control        4.48.1-1noble.20261006.040510
+  ros-jazzy-ros2-controllers    4.42.1-1noble.20260924.191822
+  ros-jazzy-rmw-cyclonedds-cpp  2.2.4-1noble.20261105.063358
+
+Source packages (~/hw9_ws/src, see dependencies.repos)
+  ros2_kortex           jazzy  462dab9aa4732d733be55e1846530dd920c7c7d3
+  ros2_robotiq_gripper  main   a5e1405098166dd9bd63fd24b3c03173fc1cb984
+  picknik_controllers   main   8b5f4ab308ee82198c55e1722de23ed60142a37d
+  serial                ros2   d8d160678aa0b31cdf467c052b954fa287cc6cdf
+
+Build
+  colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release --parallel-workers 3
+
+MoveIt config (kinova_gen3_7dof_robotiq_2f_85_moveit_config/config/gen3.srdf)
+  Arm group:     manipulator  (chain base_link -> end_effector_link)
+  Gripper group: gripper      (driven joint robotiq_85_left_knuckle_joint; Open=0.0, Close=0.8)
+  End effector:  gripper, parent link end_effector_link
+  Named states:  Home, Retract, Vertical (manipulator); Open, Close (gripper)

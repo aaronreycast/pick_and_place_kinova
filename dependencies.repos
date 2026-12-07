@@ -1,0 +1,17 @@
+repositories:
+  picknik_controllers:
+    type: git
+    url: https://github.com/picknikrobotics/picknik_controllers.git
+    version: 8b5f4ab308ee82198c55e1722de23ed60142a37d
+  ros2_kortex:
+    type: git
+    url: https://github.com/Kinovarobotics/ros2_kortex.git
+    version: 462dab9aa4732d733be55e1846530dd920c7c7d3
+  ros2_robotiq_gripper:
+    type: git
+    url: https://github.com/picknikrobotics/ros2_robotiq_gripper.git
+    version: a5e1405098166dd9bd63fd24b3c03173fc1cb984
+  serial:
+    type: git
+    url: https://github.com/tylerjw/serial.git
+    version: d8d160678aa0b31cdf467c052b954fa287cc6cdf
