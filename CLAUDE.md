@@ -22,7 +22,7 @@ Context handoff from a claude.ai planning session (Dec 6, 2026). Read this file 
 - Kinova's `.repos` files also pulled source copies of control_msgs, ros2_control, ros2_control_cmake, generate_parameter_library, control_toolbox, ros2_controllers, gz_ros2_control, ros_gz. These conflicted with the apt binaries and broke the build → moved to `~/hw9_ws_unused/`. **Do not bring them back.**
 - Build: `colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release --parallel-workers 3` → 14 packages, 0 failed (stderr warnings from kortex_api/kortex_driver/picknik controllers are harmless).
 
-## 4. How to launch (verified)
+## 4. How to launch (verified; original Kinova two-terminal setup — superseded by §5 one-command demo)
 ```bash
 # Terminal 1 — Gazebo + ros2_control (gripper arg is REQUIRED; default is "")
 ros2 launch kortex_bringup kortex_sim_control.launch.py gripper:=robotiq_2f_85 use_sim_time:=true launch_rviz:=false
@@ -42,12 +42,31 @@ Facts from `kortex_sim_control.launch.py` (jazzy):
 - RViz opens with planning group `gripper`; switch to the arm group (check SRDF: likely `manipulator`) to get the IK marker.
 - Harmless warnings: RViz `SEVERE WARNING ... namespace collision ... InteractiveMarkerDisplay`; controller_manager `ResourceManager has already loaded a urdf ... Ignoring`.
 
-## 5. Status at handoff
-- [x] Install, build, first launch; Gazebo shows Gen3 + Robotiq 2F-85 (all `robotiq_85_*` links present); all three needed controllers `active`.
-- [x] Verified (2026-12-07): arm Plan & Execute from RViz (group `manipulator`) moves the Gazebo arm. Gripper action SUCCEEDS but Gazebo fingers don't close symmetrically (mimic joints) → **decision: DetachableJoint fallback** (dev_log #11). Every terminal must `source setup_env.sh` (localhost CycloneDDS, dev_log #9). `kortex_sim_control.launch.py` accepts `description_package`/`description_file` → use a custom xacro wrapper to add the DetachableJoint plugin without touching ros2_kortex.
-- [x] Repo initialized and pushed (git@github.com:aaronreycast/pick_and_place_kinova.git, private). Aaron commits/pushes himself.
-- [x] Old draft folder `me650_hw9_pick_place` did not exist; nothing to move.
-- Screenshots taken so far (Aaron has them): first launch Gazebo (no gripper), RViz, terminals, Gazebo with gripper fixed, controllers list.
+## 5. Status (updated 2026-12-07 ~14:50, session 1 used ≈3 h 10 min of the 4 h budget)
+
+### Done and verified
+- Repo `~/Workspaces/pick_and_place_kinova` = ament_cmake package `kinova_pick_place`, symlinked as `~/hw9_ws/src/pick_and_place_kinova`. GitHub: `git@github.com:aaronreycast/pick_and_place_kinova.git` (private, SSH). **Aaron commits and pushes himself**; the agent only gives him the commands and messages.
+- **Every terminal:** `source ~/Workspaces/pick_and_place_kinova/setup_env.sh` (CycloneDDS on localhost, dev_log #9). Use Tilix, not the VS Code terminal (a Python venv auto-activates there, dev_log #6). NVIDIA packages are on `apt-mark hold` until after grading (dev_log #8).
+- **One-command demo:** `ros2 launch kinova_pick_place pick_place_demo.launch.py [run_demo:=true]`. It starts Gazebo with `worlds/pick_place.sdf` (pedestal, table top z=0.30, red cylinder `pick_cylinder` r=0.025 h=0.10 at (0.5,0), green place marker at (0.5,0.25)), the robot from `urdf/gen3_pick_place.urdf.xacro` (stock Kinova xacro + gz DetachableJoint `bracelet_link`↔`pick_cylinder`, topics `/pick_place/attach|detach|attach_state`), the controllers, the bridges, its own move_group (INFO logs in `~/.ros/log/move_group_*.log`, `allowed_start_tolerance` 0.02) + RViz, and `scripts/add_planning_scene.py` (table + cylinder from `config/scene.yaml`).
+- **Task node:** `ros2 launch kinova_pick_place run_pick_place.launch.py` (params in `config/pick_place.yaml`, yaml is symlinked, so no rebuild needed for param changes). It runs 10 stages: Home+open → pre-grasp (seeded IK → Pilz PTP, OMPL fallback) → Cartesian approach → attach (gz + MoveIt) + close → Cartesian lift → **horizontal Cartesian transfer** → Cartesian place → open + detach → Cartesian retreat → Home. It reads the object pose from the planning scene, so re-runs alternate between the two targets. **Last run: all 10 stages complete, no retries.**
+- Coordinates: MoveIt `world` = robot base; **z_gazebo = z_moveit + 0.30**. Flange (`end_effector_link`) → gripper palm ≈ 0.09 m, → pad centre ≈ 0.12 m. `grasp_ee_z: 0.20`.
+- Gripper action type is **`control_msgs/action/ParallelGripperCommand`** (dev_log #10).
+
+### OPEN PROBLEM (start here)
+The gripper does not visibly close on the can. With the DetachableJoint holding it, the can looks like it **floats between the open fingers**. History: closing into the can (0.35 / 0.25) made the one moving finger push the can, which rotates inside the compliant fixed joint and tips over (dev_log #14, #16). `gripper_close: 0.12` avoids contact but looks unconvincing (dev_log #17).
+Facts: the gz server log says gz_ros_control *does* register the 5 mimic joints (`Joint 'robotiq_85_right_knuckle_joint' is mimicking ... multiplier -1`). The SDF contains `<mimic>` tags, and both bullet-featherstone and dartsim implement `SetMimicConstraintFeature`. Yet in Gazebo the fingers did not close symmetrically (screenshot 02).
+Candidate fixes, in order (timebox ≈30 min total, then accept and move on):
+1. **Isolate the gripper:** launch the demo, then `ros2 action send_goal /robotiq_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {name: [robotiq_85_left_knuckle_joint], position: [0.6], effort: [50.0]}}"`, zoom on the fingers in Gazebo, and check `gz topic -e -t /world/pick_place/model/gen3/joint_state` (if published) or `ros2 topic echo /joint_states` for the right knuckle. Determine whether the right finger moves at all and whether it is slow or weak.
+2. **Try DART:** `ros2 launch kinova_pick_place pick_place_demo.launch.py physics_engine:=gz-physics-dartsim-plugin` (the arg already exists). Re-test gripper symmetry and DetachableJoint.
+3. **Static-finger grasp (no physics change):** offset the grasp pose ~15–17 mm toward the non-moving finger so the can rests against it, then close the moving finger to contact with low effort (~10–20). The can is then pinched between both pads, so the forces balance and it should not tip. Needs a small `grasp_offset` param along the gripper closing axis (ee x-axis; `grasp_yaw` = π/2 → world y) in `pick_place_node.cpp`.
+4. If nothing works: keep `gripper_close: 0.12` and document it honestly as a simulation workaround (DetachableJoint, the Robotiq mimic-joint limitation in Gazebo).
+
+### Remaining deliverables (after the gripper decision)
+- [ ] Commit + push (Aaron) after each milestone.
+- [ ] Record the final video: Tilix (launch log with stage banners) + Gazebo + RViz side by side. `ros2 launch kinova_pick_place pick_place_demo.launch.py run_demo:=true` (GNOME Ctrl+Shift+Alt+R or OBS). Keep the video out of git (docs/videos is ignored); link it from the README.
+- [ ] Screenshots of pre-grasp, grasp, carry, place (`docs/screenshots/10_...`); 01–09 already exist.
+- [ ] `docs/development_process.md` → PDF for Canvas (structure in §8), with the dev_log table as the problems section.
+- [ ] README final (status, demo link), demo prep (1-minute environment/architecture explanation + likely Q&A).
 
 ## 6. Repo plan — `~/Workspaces/pick_and_place_kinova` (GitHub: `pick_and_place_kinova`, part of Aaron's personal portfolio)
 - Make the repo itself an **ament_cmake ROS 2 package** named `kinova_pick_place`, symlinked into the workspace:

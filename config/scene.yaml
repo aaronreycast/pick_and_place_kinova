@@ -11,6 +11,5 @@
       id: pick_cylinder
       radius: 0.025
       height: 0.10
-      position: [0.50, 0.0, 0.05]      # centre; sits on the table
-    place:
-      position: [0.50, 0.25, 0.05]     # object centre at the place target
+      position: [0.50, 0.0, 0.052]     # centre; 2 mm above the table so the attached
+                                       # object does not start in collision with it

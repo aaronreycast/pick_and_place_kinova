@@ -2,7 +2,7 @@
 
 Pick-and-place demo: a Kinova Gen3 7-DoF arm with a Robotiq 2F-85 gripper picks a cylinder off a table and places it at a second location. Built for ME 650 Robot Manipulators (Stevens Institute of Technology), HW9.
 
-> Status: work in progress.
+> Status: work in progress. Full pick-and-place sequence runs end to end in Gazebo + MoveIt; the visual grasp (gripper closing on the object) is still being improved (see docs/dev_log.md #17).
 
 ## Stack
 | Component | Version |
@@ -38,15 +38,18 @@ ros2 launch kinova_gen3_7dof_robotiq_2f_85_moveit_config sim.launch.py use_sim_t
 Single-command launch (Gazebo world + controllers + MoveIt/RViz + planning scene):
 ```bash
 source ~/Workspaces/pick_and_place_kinova/setup_env.sh
-ros2 launch kinova_pick_place pick_place_demo.launch.py
+ros2 launch kinova_pick_place pick_place_demo.launch.py                 # scene only
+ros2 launch kinova_pick_place pick_place_demo.launch.py run_demo:=true  # scene + pick-and-place
+# re-run the task (moves the cylinder to the other target each time):
+ros2 launch kinova_pick_place run_pick_place.launch.py
 ```
 
 ## Repository layout
 ```
-launch/   pick_place_demo.launch.py (one-command bringup)
+launch/   pick_place_demo.launch.py (one-command bringup), run_pick_place.launch.py (task node only)
 worlds/   pick_place.sdf: Gazebo world with pedestal, table, cylinder, place marker
 urdf/     gen3_pick_place.urdf.xacro: stock Kinova description + Gazebo DetachableJoint
-config/   scene.yaml (MoveIt scene geometry), cyclonedds_localhost.xml
+config/   scene.yaml (MoveIt scene), pick_place.yaml (task parameters), cyclonedds_localhost.xml
 scripts/  add_planning_scene.py: table + object as MoveIt collision objects
 src/      pick_place_node.cpp (MoveGroupInterface)
 docs/     development log, environment, process document, screenshots

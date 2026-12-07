@@ -31,7 +31,7 @@ class SceneLoader(Node):
             ('object.id', 'pick_cylinder'),
             ('object.radius', 0.025),
             ('object.height', 0.10),
-            ('object.position', [0.5, 0.0, 0.05]),
+            ('object.position', [0.5, 0.0, 0.052]),
         ]:
             self.declare_parameter(name, default)
         self.client = self.create_client(ApplyPlanningScene, '/apply_planning_scene')
@@ -46,8 +46,9 @@ class SceneLoader(Node):
         table.header.frame_id = frame
         table.id = 'table'
         box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[float(v) for v in self.p('table.size')])
+        table.pose = make_pose(self.p('table.position'))
         table.primitives.append(box)
-        table.primitive_poses.append(make_pose(self.p('table.position')))
+        table.primitive_poses.append(make_pose([0, 0, 0]))
         table.operation = CollisionObject.ADD
 
         obj = CollisionObject()
@@ -56,8 +57,9 @@ class SceneLoader(Node):
         # SolidPrimitive CYLINDER dimensions: [height, radius]
         cyl = SolidPrimitive(type=SolidPrimitive.CYLINDER,
                              dimensions=[float(self.p('object.height')), float(self.p('object.radius'))])
+        obj.pose = make_pose(self.p('object.position'))  # read back by pick_place_node
         obj.primitives.append(cyl)
-        obj.primitive_poses.append(make_pose(self.p('object.position')))
+        obj.primitive_poses.append(make_pose([0, 0, 0]))
         obj.operation = CollisionObject.ADD
 
         scene = PlanningScene()

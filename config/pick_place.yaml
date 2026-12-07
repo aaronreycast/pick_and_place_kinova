@@ -1,0 +1,23 @@
+# Parameters for pick_place_node (MoveIt frame "world" = robot base; z_gazebo = z + 0.30)
+pick_place_node:
+  ros__parameters:
+    arm_group: manipulator
+    ee_link: end_effector_link        # flange frame; fingertip pads are ~0.13 m further along +z
+    object_id: pick_cylinder
+    pick_xy: [0.50, 0.0]              # the two table targets; the node moves the object
+    place_xy: [0.50, 0.25]            # to whichever one it is not at (re-runnable)
+    grasp_ee_z: 0.20                  # flange height at grasp: gripper palm ~0.09 m below flange
+                                      # (8 mm above object top), pads cover the upper half
+    place_ee_z_offset: 0.003          # release slightly above grasp height
+    approach_dist: 0.12               # pre-grasp / lift / retreat distance
+    grasp_yaw: 1.5708                 # fingers close along world y
+    gripper_joint: robotiq_85_left_knuckle_joint
+    gripper_open: 0.0
+    gripper_close: 0.12               # visible partial close, finger stays clear of the object:
+                                      # only one finger is simulated, and finger contact rotates the
+                                      # object inside the (compliant) DetachableJoint (dev_log #16)
+    gripper_effort: 50.0
+    velocity_scaling: 0.3             # free-space moves
+    accel_scaling: 0.3
+    cartesian_scaling: 0.15           # approach / lift / place / retreat
+    use_pilz_ptp: true                # Pilz PTP for free-space moves, OMPL fallback

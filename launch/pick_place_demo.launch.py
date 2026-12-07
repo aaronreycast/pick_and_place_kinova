@@ -7,12 +7,13 @@ Based on kortex_bringup/launch/kortex_sim_control.launch.py (jazzy), with:
     description + Gazebo DetachableJoint system
   * only the controllers the demo needs
   * gz <-> ROS bridges for /clock and the attach/detach topics
-  * MoveIt (move_group + RViz) started once the controllers are up
+  * MoveIt (move_group + RViz, same config as Kinova's sim.launch.py; move_group logs at INFO
+    to ~/.ros/log) started once the controllers are up
   * table/object added to the MoveIt planning scene
 
 Order of events:
   gz sim + RSP + bridge -> spawn robot -> controller spawners (JSB -> arm, gripper)
-  -> MoveIt sim.launch.py -> add_planning_scene.py
+  -> move_group + RViz -> add_planning_scene.py -> (3 s, if run_demo:=true) pick_place_node
   and: spawn robot finished -> (3 s) detach once, so the object starts free.
 """
 import os
@@ -27,12 +28,14 @@ from launch.actions import (
     RegisterEventHandler,
     TimerAction,
 )
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from moveit_configs_utils import MoveItConfigsBuilder
 
 
 def generate_launch_description():
@@ -45,6 +48,8 @@ def generate_launch_description():
 
     declared_args = [
         DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('run_demo', default_value='false',
+                              description='Start pick_place_node automatically once the scene is loaded'),
         DeclareLaunchArgument(
             'physics_engine', default_value='gz-physics-bullet-featherstone-plugin',
             description='gz physics plugin (bullet-featherstone as in Kinova launch; '
@@ -119,17 +124,47 @@ def generate_launch_description():
         target_action=jsb_spawner, on_exit=[arm_spawner, gripper_spawner]))
 
     # ---------------- MoveIt + planning scene ----------------
-    moveit = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource([FindPackageShare('kinova_gen3_7dof_robotiq_2f_85_moveit_config'),
-                                       '/launch/sim.launch.py']),
-        launch_arguments={'use_sim_time': 'true'}.items(),
+    # Same configuration as kinova_gen3_7dof_robotiq_2f_85_moveit_config/launch/sim.launch.py, but
+    # move_group logs at INFO to ~/.ros/log (Kinova's launch sets --log-level fatal, which hides the
+    # reason when planning/execution fails). RViz uses the MoveIt config's moveit.rviz.
+    moveit_config = (
+        MoveItConfigsBuilder('gen3', package_name='kinova_gen3_7dof_robotiq_2f_85_moveit_config')
+        .robot_description(mappings={
+            'robot_ip': 'xxx.yyy.zzz.www', 'use_fake_hardware': 'false',
+            'gripper': 'robotiq_2f_85', 'dof': '7', 'sim_gazebo': 'true', 'vision': 'false'})
+        .trajectory_execution(file_path='config/moveit_controllers.yaml')
+        .planning_scene_monitor(publish_robot_description=True, publish_robot_description_semantic=True)
+        .planning_pipelines(pipelines=['ompl', 'pilz_industrial_motion_planner'])
+        .to_moveit_configs()
+    )
+    move_group = Node(
+        package='moveit_ros_move_group', executable='move_group', output='log',
+        parameters=[moveit_config.to_dict(), {'use_sim_time': use_sim_time},
+                    # default 0.01 rad; the simulated arm needs a moment to settle after each move
+                    {'trajectory_execution.allowed_start_tolerance': 0.02}],
+    )
+    rviz = Node(
+        package='rviz2', executable='rviz2', name='rviz2', output='log',
+        arguments=['-d', os.path.join(get_package_share_directory(
+            'kinova_gen3_7dof_robotiq_2f_85_moveit_config'), 'config', 'moveit.rviz')],
+        parameters=[moveit_config.robot_description, moveit_config.robot_description_semantic,
+                    moveit_config.planning_pipelines, moveit_config.robot_description_kinematics,
+                    moveit_config.joint_limits, {'use_sim_time': use_sim_time}],
     )
     add_scene = Node(
         package='kinova_pick_place', executable='add_planning_scene.py', output='screen',
         parameters=[scene_params, {'use_sim_time': use_sim_time}],
     )
     start_moveit_after_gripper = RegisterEventHandler(OnProcessExit(
-        target_action=gripper_spawner, on_exit=[moveit, add_scene]))
+        target_action=gripper_spawner, on_exit=[move_group, rviz, add_scene]))
+
+    # ---------------- Pick-and-place node (optional) ----------------
+    pick_place = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([FindPackageShare('kinova_pick_place'), '/launch/run_pick_place.launch.py']),
+        condition=IfCondition(LaunchConfiguration('run_demo')),
+    )
+    start_demo_after_scene = RegisterEventHandler(OnProcessExit(
+        target_action=add_scene, on_exit=[TimerAction(period=3.0, actions=[pick_place])]))
 
     return LaunchDescription(declared_args + [
         gz_resource_path,
@@ -141,4 +176,5 @@ def generate_launch_description():
         jsb_spawner,
         start_controllers_after_jsb,
         start_moveit_after_gripper,
+        start_demo_after_scene,
     ])
