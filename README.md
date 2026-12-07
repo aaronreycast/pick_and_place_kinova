@@ -35,13 +35,19 @@ ros2 launch kortex_bringup kortex_sim_control.launch.py gripper:=robotiq_2f_85 u
 # Terminal 2 — MoveIt move_group + RViz
 ros2 launch kinova_gen3_7dof_robotiq_2f_85_moveit_config sim.launch.py use_sim_time:=true
 ```
-Single-command demo launch: _TBD_ (`launch/pick_place_demo.launch.py`).
+Single-command launch (Gazebo world + controllers + MoveIt/RViz + planning scene):
+```bash
+source ~/Workspaces/pick_and_place_kinova/setup_env.sh
+ros2 launch kinova_pick_place pick_place_demo.launch.py
+```
 
 ## Repository layout
 ```
-launch/   demo launch file
-worlds/   Gazebo SDF models (pedestal, table, cylinder)
-config/   poses / parameters
+launch/   pick_place_demo.launch.py (one-command bringup)
+worlds/   pick_place.sdf: Gazebo world with pedestal, table, cylinder, place marker
+urdf/     gen3_pick_place.urdf.xacro: stock Kinova description + Gazebo DetachableJoint
+config/   scene.yaml (MoveIt scene geometry), cyclonedds_localhost.xml
+scripts/  add_planning_scene.py: table + object as MoveIt collision objects
 src/      pick_place_node.cpp (MoveGroupInterface)
 docs/     development log, environment, process document, screenshots
 ```
