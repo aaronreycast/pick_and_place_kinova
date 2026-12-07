@@ -16,7 +16,9 @@
 
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,10 +27,12 @@
 #include <geometry_msgs/msg/pose.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>
 #include <moveit/planning_scene_interface/planning_scene_interface.hpp>
+#include <moveit/robot_model/revolute_joint_model.hpp>
 #include <moveit/robot_trajectory/robot_trajectory.hpp>
 #include <moveit/trajectory_processing/time_optimal_trajectory_generation.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <tf2/LinearMath/Quaternion.h>
@@ -59,6 +63,9 @@ public:
     gripper_open_ = param<double>("gripper_open", 0.0);
     gripper_close_ = param<double>("gripper_close", 0.35);
     gripper_effort_ = param<double>("gripper_effort", 50.0);
+    // true: Gazebo DetachableJoint carries the object (sim workaround).
+    // false: pure friction grasp, the closed fingers carry the object (dev_log #22).
+    gazebo_attach_ = param<bool>("gazebo_attach", false);
     vel_scaling_ = param<double>("velocity_scaling", 0.3);
     acc_scaling_ = param<double>("accel_scaling", 0.3);
     cart_scaling_ = param<double>("cartesian_scaling", 0.15);
@@ -72,6 +79,15 @@ public:
       "/pick_place/attach_state", 10,
       [this](const std_msgs::msg::String & msg) {
         RCLCPP_INFO(log_, "[gazebo] DetachableJoint state: %s", msg.data.c_str());
+      });
+    // Raw controller joint positions (not wrapped to [-pi, pi] like MoveIt's state), see unwind()
+    js_sub_ = node_->create_subscription<sensor_msgs::msg::JointState>(
+      "/joint_states", 10,
+      [this](const sensor_msgs::msg::JointState & msg) {
+        std::lock_guard<std::mutex> lock(js_mutex_);
+        for (size_t i = 0; i < msg.name.size() && i < msg.position.size(); ++i) {
+          js_[msg.name[i]] = msg.position[i];
+        }
       });
 
     arm_.setPoseReferenceFrame("world");
@@ -109,7 +125,7 @@ public:
     stage(1, "Home + open gripper");
     if (!moveNamed("Home")) {return false;}
     gripper(gripper_open_);
-    gazebo(detach_pub_, "detach (ensure object is free)");
+    if (gazebo_attach_) {gazebo(detach_pub_, "detach (ensure object is free)");}
 
     stage(2, "Pre-grasp (top-down, above object)");
     if (!moveToPose(topDown(obj.x, obj.y, pre_z))) {return false;}
@@ -119,10 +135,11 @@ public:
 
     // Close first: both pads (mimic joints) centre the still-free object between them.
     // Attaching afterwards locks a balanced pose, so no finger pushes against the joint (dev_log #18).
-    stage(4, "Grasp: close gripper, then attach (Gazebo + MoveIt)");
+    stage(4, gazebo_attach_ ? "Grasp: close gripper, then attach (Gazebo + MoveIt)"
+                            : "Grasp: close gripper (friction grasp), attach in MoveIt");
     gripper(gripper_close_);
     std::this_thread::sleep_for(500ms);
-    gazebo(attach_pub_, "attach");
+    if (gazebo_attach_) {gazebo(attach_pub_, "attach");}
     arm_.attachObject(object_id_, ee_link_, touch_links_);
     std::this_thread::sleep_for(300ms);
 
@@ -135,10 +152,12 @@ public:
     stage(7, "Place (Cartesian, straight down)");
     if (!cartesian(0, 0, place_z - pre_z)) {return false;}
 
-    stage(8, "Release: open gripper, detach (Gazebo + MoveIt)");
+    stage(8, gazebo_attach_ ? "Release: open gripper, detach (Gazebo + MoveIt)"
+                            : "Release: open gripper, detach in MoveIt");
     gripper(gripper_open_);
-    gazebo(detach_pub_, "detach");
+    if (gazebo_attach_) {gazebo(detach_pub_, "detach");}
     arm_.detachObject(object_id_);
+    std::this_thread::sleep_for(300ms);
 
     stage(9, "Retreat (Cartesian, straight up)");
     if (!cartesian(0, 0, pre_z - place_z)) {return false;}
@@ -190,7 +209,7 @@ private:
         RCLCPP_WARN(log_, "Retrying (attempt %d/3)", attempt);
         std::this_thread::sleep_for(1s);
       }
-      arm_.setStartStateToCurrentState();
+      setWrappedStartState();
       MoveGroupInterface::Plan plan;
       bool ok = false;
       if (use_pilz_) {
@@ -204,10 +223,12 @@ private:
         arm_.setPlannerId("");
         ok = static_cast<bool>(arm_.plan(plan));
       }
+      arm_.setStartStateToCurrentState();  // computeCartesianPath would reuse a fixed start state
       if (!ok) {
         RCLCPP_ERROR(log_, "Planning failed");
         continue;
       }
+      unwind(plan.trajectory);
       if (static_cast<bool>(arm_.execute(plan))) {
         settle();
         return true;
@@ -215,6 +236,49 @@ private:
       RCLCPP_ERROR(log_, "Execution failed");
     }
     return false;
+  }
+
+  // Continuous joints (joint_1/3/5/7). joint_3 sits at +-pi: MoveIt wraps positions to [-pi, pi],
+  // so a trajectory can start at -pi (or jump between +pi and -pi) while the Gazebo controller holds
+  // +pi. The controller does not wrap and spins the forearm a full turn, sweeping the gripper
+  // through the object (dev_log #27). Make every continuous joint continuous along the trajectory,
+  // starting from the raw measured position.
+  void unwind(moveit_msgs::msg::RobotTrajectory & traj)
+  {
+    auto & jt = traj.joint_trajectory;
+    const auto model = arm_.getRobotModel();
+    std::lock_guard<std::mutex> lock(js_mutex_);
+    for (size_t j = 0; j < jt.joint_names.size(); ++j) {
+      const auto * jm = model->getJointModel(jt.joint_names[j]);
+      const auto * rj = dynamic_cast<const moveit::core::RevoluteJointModel *>(jm);
+      if (!rj || !rj->isContinuous() || jt.points.empty()) {continue;}
+      auto it = js_.find(jt.joint_names[j]);
+      double prev = (it != js_.end()) ? it->second : jt.points.front().positions[j];
+      for (auto & pt : jt.points) {
+        double & q = pt.positions[j];
+        q += 2.0 * M_PI * std::round((prev - q) / (2.0 * M_PI));
+        prev = q;
+      }
+    }
+  }
+
+  // Planner start state with continuous joints inside [-pi, pi]: after unwind() the controller can
+  // hold e.g. joint_3 = 3.15, which CheckStartStateBounds rejects. A small overshoot is clamped to
+  // the same side (wrapping 3.15 to -3.13 makes Pilz plan a full turn back to Home's 3.14); a larger
+  // one is wrapped (dev_log #27).
+  void setWrappedStartState()
+  {
+    auto state = arm_.getCurrentState();
+    for (const auto * jm : state->getJointModelGroup(arm_group_)->getActiveJointModels()) {
+      const auto * rj = dynamic_cast<const moveit::core::RevoluteJointModel *>(jm);
+      if (!rj || !rj->isContinuous()) {continue;}
+      const double q = state->getVariablePosition(jm->getFirstVariableIndex());
+      double w = std::remainder(q, 2.0 * M_PI);
+      if (std::fabs(q) > M_PI && std::fabs(q) < M_PI + 0.05) {w = std::copysign(M_PI - 1e-6, q);}
+      state->setVariablePosition(jm->getFirstVariableIndex(), w);
+    }
+    state->update();
+    arm_.setStartState(*state);
   }
 
   bool moveNamed(const std::string & name)
@@ -229,7 +293,7 @@ private:
   {
     RCLCPP_INFO(log_, "Pose target ee (%.3f, %.3f, %.3f)", pose.position.x, pose.position.y,
       pose.position.z);
-    arm_.setStartStateToCurrentState();
+    setWrappedStartState();
     if (!arm_.setJointValueTarget(pose, ee_link_)) {
       RCLCPP_ERROR(log_, "No IK solution for the pose target");
       return false;
@@ -269,6 +333,7 @@ private:
       trajectory_processing::TimeOptimalTrajectoryGeneration totg;
       totg.computeTimeStamps(rt, cart_scaling_, cart_scaling_);
       rt.getRobotTrajectoryMsg(traj);
+      unwind(traj);
       if (static_cast<bool>(arm_.execute(traj))) {
         settle();
         return true;
@@ -324,12 +389,16 @@ private:
   rclcpp_action::Client<GripperCommand>::SharedPtr gripper_client_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr attach_pub_, detach_pub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr state_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr js_sub_;
+  std::mutex js_mutex_;
+  std::map<std::string, double> js_;
   std::vector<std::string> touch_links_;
 
   std::string ee_link_, object_id_, gripper_joint_;
   std::vector<double> pick_xy_, place_xy_;
   double grasp_ee_z_, place_ee_z_offset_, approach_dist_, grasp_yaw_;
   double gripper_open_, gripper_close_, gripper_effort_;
+  bool gazebo_attach_;
   double vel_scaling_, acc_scaling_, cart_scaling_;
   bool use_pilz_;
 };

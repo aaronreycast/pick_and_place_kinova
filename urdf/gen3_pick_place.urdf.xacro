@@ -16,6 +16,11 @@
   <!-- Stock Kinova Gen3 + Robotiq description (all xacro args are passed through) -->
   <xacro:include filename="$(find kortex_description)/robots/kinova.urdf.xacro" />
 
+  <!-- Only loaded for the DetachableJoint workaround (gazebo_attach:=true). It attaches the
+       object as soon as robot and object exist, which drags the object at spawn (dev_log #19, #25),
+       so the default friction-grasp demo does not load it. -->
+  <xacro:arg name="detachable_joint" default="false" />
+  <xacro:if value="$(arg detachable_joint)">
   <gazebo>
     <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
       <!-- bracelet_link = child of joint_7. The gripper base is fixed to it, so after
@@ -30,5 +35,6 @@
       <suppress_child_warning>true</suppress_child_warning>
     </plugin>
   </gazebo>
+  </xacro:if>
 
 </robot>

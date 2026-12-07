@@ -37,8 +37,10 @@ class SceneLoader(Node):
             ('table.size', [0.6, 0.8, 0.04]),
             ('table.position', [0.55, 0.0, -0.02]),
             ('object.id', 'pick_cylinder'),
+            ('object.shape', 'cylinder'),          # 'cylinder' (radius, height) or 'box' (size)
             ('object.radius', 0.025),
             ('object.height', 0.10),
+            ('object.size', [0.05, 0.05, 0.07]),
             ('object.position', [0.5, 0.0, 0.052]),
             ('object.use_gazebo_pose', True),
         ]:
@@ -99,11 +101,14 @@ class SceneLoader(Node):
         obj = CollisionObject()
         obj.header.frame_id = frame
         obj.id = self.p('object.id')
-        # SolidPrimitive CYLINDER dimensions: [height, radius]
-        cyl = SolidPrimitive(type=SolidPrimitive.CYLINDER,
-                             dimensions=[float(self.p('object.height')), float(self.p('object.radius'))])
+        if self.p('object.shape') == 'box':
+            shape = SolidPrimitive(type=SolidPrimitive.BOX,
+                                   dimensions=[float(v) for v in self.p('object.size')])
+        else:  # SolidPrimitive CYLINDER dimensions: [height, radius]
+            shape = SolidPrimitive(type=SolidPrimitive.CYLINDER,
+                                   dimensions=[float(self.p('object.height')), float(self.p('object.radius'))])
         obj.pose = make_pose(self.object_position())  # read back by pick_place_node
-        obj.primitives.append(cyl)
+        obj.primitives.append(shape)
         obj.primitive_poses.append(make_pose([0, 0, 0]))
         obj.operation = CollisionObject.ADD
 

@@ -54,6 +54,10 @@ def generate_launch_description():
             'physics_engine', default_value='gz-physics-bullet-featherstone-plugin',
             description='gz physics plugin (bullet-featherstone as in Kinova launch; '
                         'alternative: gz-physics-dartsim-plugin)'),
+        DeclareLaunchArgument(
+            'gazebo_attach', default_value='false',
+            description='Load the DetachableJoint workaround into the robot (also set '
+                        'gazebo_attach: true in config/pick_place.yaml). Default: friction grasp'),
     ]
 
     # ---------------- Robot description (Gazebo side) ----------------
@@ -66,6 +70,7 @@ def generate_launch_description():
         ' name:=gen3 arm:=gen3 dof:=7 vision:=false prefix:=""',
         ' sim_gazebo:=true gripper:=robotiq_2f_85',
         ' simulation_controllers:=', controllers_yaml,
+        ' detachable_joint:=', LaunchConfiguration('gazebo_attach'),
     ])
     robot_description = {'robot_description': ParameterValue(robot_description_content, value_type=str)}
 

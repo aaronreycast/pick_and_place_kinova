@@ -6,20 +6,22 @@ pick_place_node:
     object_id: pick_cylinder
     pick_xy: [0.50, 0.0]              # the two table targets; the node moves the object
     place_xy: [0.50, 0.25]            # to whichever one it is not at (re-runnable)
-    grasp_ee_z: 0.23                  # ee height at grasp: palm 0.09 m below ee (38 mm above object
-                                      # top). The inner knuckles swing down when closing and would hit
-                                      # the object top from q~0.23 at 0.20; at 0.23 only from q~0.45.
-                                      # Pads still cover the top ~30 mm of the object (dev_log #20)
+    grasp_ee_z: 0.20                  # ee height at grasp: palm 0.09 m below ee, 38 mm above the
+                                      # object top (0.072). Closer, the inner knuckles swing down onto
+                                      # the top when closing. The pads cover the top ~30 mm of the
+                                      # object (dev_log #20, #28)
     place_ee_z_offset: 0.006          # release 6 mm above the table: the compliant DetachableJoint
                                       # must not press the object onto the table (dev_log #21)
     approach_dist: 0.12               # pre-grasp / lift / retreat distance
     grasp_yaw: 1.5708                 # fingers close along world y
     gripper_joint: robotiq_85_left_knuckle_joint
     gripper_open: 0.0
-    gripper_close: 0.30               # both pads close (mimic joints work); pad inner face touches a
-                                      # centred r=0.025 can at q~0.356; 0.30 leaves ~3 mm/side, so
-                                      # arm tracking error cannot make a pad push (tilt) the free can.
-                                      # Closed BEFORE attaching (dev_log #18, #21)
+    gazebo_attach: false              # false: friction grasp, the fingers carry the object (dev_log #22)
+                                      # true:  Gazebo DetachableJoint carries it (sim workaround,
+                                      #        then use gripper_close 0.30, dev_log #18-#21)
+    gripper_close: 0.42               # past contact (q~0.356 for r=0.025): the fingers stall on the can
+                                      # and keep squeezing, the controller keeps the goal command on
+                                      # stall. Proven friction carry under bullet (dev_log #22, #26)
     gripper_effort: 50.0
     velocity_scaling: 0.3             # free-space moves
     accel_scaling: 0.3
