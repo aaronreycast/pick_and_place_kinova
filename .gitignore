@@ -6,9 +6,10 @@ log/
 # Course material (not redistributable)
 hw9_ME650.pdf
 
-# Large media: keep videos out of git, link them from the README instead
+# Large media: keep raw recordings out of git; only the final demo video (2.5 MB) is tracked
 docs/videos/*
 !docs/videos/.gitkeep
+!docs/videos/Kinova_pick_and_place_demo.mp4
 
 # Editors / OS
 .vscode/
